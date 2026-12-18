@@ -1,0 +1,79 @@
+name: DevSecOps CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  quality:
+    name: Lint and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+      - name: Ruff lint
+        run: python -m ruff check .
+      - name: Django tests and production settings
+        shell: bash
+        run: |
+          key=$(python -c 'import secrets; print(secrets.token_hex(32))')
+          echo "::add-mask::$key"
+          export DJANGO_SECRET_KEY="$key" APP_ENV=test
+          python manage.py check
+          python manage.py test --verbosity 2
+          APP_ENV=production DJANGO_ALLOWED_HOSTS=api.example.com python manage.py check --deploy --fail-level WARNING
+  build:
+    name: Docker build and smoke test
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build --pull --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "lacrei-health:$GITHUB_SHA" .
+      - name: Smoke test and runtime hardening
+        shell: bash
+        run: |
+          set -euo pipefail
+          key=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+          echo "::add-mask::$key"
+          export DJANGO_SECRET_KEY="$key"
+          docker run -d --name lacrei-ci --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m \
+            --cap-drop ALL --security-opt no-new-privileges --memory 512m --cpus 1 \
+            -e DJANGO_SECRET_KEY -e APP_ENV=local -e DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost \
+            -p 127.0.0.1:8000:8000 "lacrei-health:$GITHUB_SHA"
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health | python3 -c 'import json,sys; assert json.load(sys.stdin)=={"status":"ok"}' && \
+               [ "$(docker inspect -f '{{.State.Health.Status}}' lacrei-ci)" = healthy ]; then
+              break
+            fi
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' lacrei-ci)" = healthy
+          curl -fsS http://127.0.0.1:8000/health | python3 -c 'import json,sys; assert json.load(sys.stdin)=={"status":"ok"}'
+          test "$(docker exec lacrei-ci id -u)" = 10001
+          test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' lacrei-ci)" = true
+      - name: Runtime logs and cleanup
+        if: always()
+        run: |
+          if docker inspect lacrei-ci >/dev/null 2>&1; then
+            docker logs lacrei-ci
+            docker rm -f lacrei-ci
+          fi
