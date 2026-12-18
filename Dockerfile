@@ -1,5 +1,5 @@
 # Candidate: Alpine, Python 3.13, without package installation tools in runtime.
-FROM python:3.13.18-alpine3.25 AS base
+FROM python:3.15.2-alpine3.25 AS base
 RUN apk upgrade --no-cache
 
 FROM base AS builder
