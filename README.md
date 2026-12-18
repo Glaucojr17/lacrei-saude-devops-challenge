@@ -6,7 +6,7 @@ API Django fictícia e stateless, pipeline de integração contínua e proposta 
 
 ## Objetivo
 
-Entregar uma API mínima com segurança desde o desenvolvimento, automação reproduzível, logs úteis sem dados pessoais e documentação de deploy e recuperação. Python 3.13, Django 5.2 LTS, Gunicorn, pip, Ruff, Docker e GitHub Actions. O deploy AWS é opcional e **não foi realizado**. A infraestrutura Terraform é uma fundação parcial, não uma implantação completa.
+Entregar uma API mínima com segurança desde o desenvolvimento, automação reproduzível, logs úteis sem dados pessoais e documentação de deploy e recuperação. Python 3.13, Django 5.2 LTS, Gunicorn, pip, Ruff, Docker e GitHub Actions. **Não foi realizado deploy AWS**. A infraestrutura Terraform é uma fundação parcial, não uma implantação completa.
 
 ## Executar localmente (Python 3.13)
 
@@ -24,7 +24,7 @@ python manage.py test --verbosity 2
 python manage.py runserver 127.0.0.1:8000
 ```
 
-Windows PowerShell (sem mudar política de execução global):
+Windows PowerShell 'sem mudar política de execução global':
 
 ```powershell
 py -3.13 -m venv .venv
@@ -113,11 +113,11 @@ flowchart TD
     G --> E
 ```
 
-A arquitetura usa AWS ECS Fargate em sub-redes privadas, ALB com HTTPS e certificados ACM, ECR com tags imutáveis, Secrets Manager e IAM/OIDC. O deploy faria rolling update com health checks e circuit breaker. Rollback: retornar à última task definition e digest saudáveis, aguardar estabilidade, conferir health e métricas, documentar o incidente e corrigir via novo PR. Não reutilizar `latest`. Para detalhes de rede, IAM, TLS, comandos e critérios de rollback, consulte [runbook de deploy e rollback](docs/deploy-rollback.md).
+A arquitetura usa AWS ECS Fargate em sub-redes privadas, ALB com HTTPS e certificados ACM, ECR com tags imutáveis, Secrets Manager e IAM/OIDC. O deploy faria rolling update com health checks e circuit breaker. Rollback: retornar à última task definition e digest saudáveis, aguardar estabilidade, conferir health e métricas, documentar o incidente e corrigir via novo PR. Não reutilizar `latest`. Para detalhes de rede, IAM, TLS, comandos e critérios de rollback, consulte [run book de deploy e rollback](docs/deploy-rollback.md).
 
 ### Terraform e alertas (diferencial)
 
-`infra/` inclui ECR imutável com scan, log group CloudWatch com retenção, tópico SNS e alarme 5xx opcional para ALB existente. Não provisiona ambiente completo, não tem assinatura SNS ativa e não foi aplicado. Consulte [infra/README.md](infra/README.md) para validar sem deploy. Recursos AWS podem gerar custos; nenhuma infraestrutura é necessária para a entrega.
+`infra/` inclui ECR imutável com scan, log group CloudWatch com retenção, tópico SNS e alarme 5xx opcional para ALB existente. Não provisiona ambiente completo, não tem assinatura SNS ativa e não foi aplicado. Consulte [infra/README.md](infra/README.md) para validar sem deploy.
 
 ## Registro de decisões, erros e próximos passos
 
@@ -130,11 +130,7 @@ A arquitetura usa AWS ECS Fargate em sub-redes privadas, ALB com HTTPS e certifi
 | ADR-05 | Terraform parcial e deploy AWS apenas documentado para evitar custo e reduzir risco. |
 | Bloqueio observado na geração | O ambiente de geração possuía Python 3.13.5, mas pip não encontrou as distribuições solicitadas; Docker, Ruff e Terraform não estavam disponíveis. Por isso não foi possível executar testes Django, lint Ruff, build, smoke test ou validação Terraform aqui. Essa limitação foi superada pela homologação local no Windows/Docker e pela execução remota do GitHub Actions descrita abaixo. |
 
-Melhorias futuras: lock transitivo com hashes; pin de base por digest; scan de dependências/imagem e secrets no CI com política de severidade; SBOM e assinatura; workflow de CD e aprovação; Terraform completo com IAM/rede; SLO, alertas e teste sintético, testes de carga e exercício de rollback em ECS (recuperação local de imagem já simulada). Validar atualizações de dependências periodicamente. Antes de uso real, revisar TLS ponta a ponta, logging e proteção de dados com o time de segurança.
-
-## Uso de IA e Refatoração
-
-ChatGPT foi utilizado para estruturar o repositório inicial, gerar exemplos de código, pipeline, Terraform e documentação. Não foram fornecidos secrets, tokens ou dados pessoais reais para a geração técnica. Durante a revisão do desenho foram identificados riscos de chaves estáticas, Host wildcard, acesso público à sonda interna, logs excessivos e imagens mutáveis: a solução passou a gerar chaves efêmeras, separar sondas, reduzir logs, fixar Actions por SHA e propor deploy por digest. Na homologação local, os resultados foram inspecionados e as seguintes refatorações foram realizadas: desativação do socket de controle do Gunicorn para preservar o filesystem somente leitura, formatter de privacidade para evitar tracebacks com informações sensíveis, atualização da imagem Debian e remoção de ferramentas de instalação do runtime. A nova varredura ainda identificou CVEs no pacote-fonte Perl sem correção indicada; por isso, uma candidata Alpine foi construída, testada, escaneada e promovida localmente. O Docker Scout não reportou achados HIGH/CRITICAL nessa candidata. A IA auxiliou também na investigação e geração dos scripts de homologação; os resultados vieram das execuções reais no Docker do candidato e do GitHub Actions. A geração inicial não tinha acesso às dependências nem ao Docker/Terraform, portanto a validação foi conduzida posteriormente, com evidências em `docs/validacao-final.md`. O scan é pontual e não garante segurança absoluta, e não há deploy real em AWS.
+Melhorias futuras: lock transitivo com hashes; pin de base por digest; scan de dependências/imagem e secrets no CI com política de severidade; SBOM e assinatura; workflow de CD e aprovação; Terraform completo com IAM/rede; SLO, alertas e teste sintético, testes de carga e exercício de rollback em ECS "recuperação local de imagem já simulada". 
 
 ## Evidências de validação
 
@@ -153,7 +149,7 @@ Consulte o [relatório consolidado de homologação](docs/validacao-final.md) e 
 
 - 8 testes Django aprovados, Ruff e check de produção aprovados.
 - Imagem Alpine de 28 MB, contra 56 MB da imagem original, conforme Docker Scout.
-- Nenhum achado HIGH/CRITICAL na varredura local da imagem candidata em 18/12/2026 (não equivale a ausência de toda vulnerabilidade).
+- Nenhum achado HIGH/CRITICAL na varredura local da imagem candidata em 18/12/2026.
 - Health, usuário não-root, filesystem somente leitura, logs e recuperação local da imagem anterior verificados.
 - Terraform formatado, inicializado e validado, sem executar `plan` ou `apply`.
 - CI remota: lint/testes e build/smoke test aprovados.
