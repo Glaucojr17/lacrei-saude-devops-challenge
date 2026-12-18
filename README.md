@@ -1,5 +1,7 @@
 # Lacrei Saúde — Desafio Técnico DevOps
 
+[![DevSecOps CI](https://github.com/Glaucojr17/lacrei-saude-devops-challenge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Glaucojr17/lacrei-saude-devops-challenge/actions/workflows/ci.yml)
+
 API Django fictícia e stateless, pipeline de integração contínua e proposta de entrega segura. Projeto independente para o processo seletivo de voluntariado; não é um sistema oficial da Lacrei Saúde e não utiliza dados de pacientes.
 
 ## Objetivo
@@ -90,7 +92,7 @@ O workflow `DevSecOps CI` é acionado por push/PR para main ou manualmente. O jo
 | CORS | Sem middleware CORS e sem `Access-Control-Allow-Origin`: não há frontend cross-origin. CORS é política do navegador, não autenticação; se necessário usar allowlist de origens HTTPS, sem wildcard com credenciais, CSRF e autenticação separadas. |
 | HTTPS | HTTP somente laboratório e sonda interna; ACM/ALB HTTPS, redirect, HSTS, proxy confiável e cookies seguros em produção. Não há TLS real provisionado. |
 | Acesso | CI somente leitura; OIDC e IAM por recurso/role; tasks privadas, SG restritivo; sem SSH. |
-| Container | Multi-stage, base slim, usuário 10001, sem dependências de desenvolvimento, hardening Compose/CI. |
+| Container | Multi-stage, base Python 3.13 Alpine, sem ferramentas de instalação no runtime, usuário 10001, sem dependências de desenvolvimento, hardening Compose/CI. |
 | Django | DEBUG=False, hosts explícitos, validação de Host, headers de segurança, `never_cache`; health interno sem dados. |
 | Logs | stdout/stderr; sem payload, query, IP, credenciais; logs CI acessíveis pelo GitHub. Revisar exceções e retenção em produção. |
 | Dados | API fictícia sem banco, sem PII, sem informações clínicas. Não inserir dados reais em prompts ou evidências. |
@@ -126,17 +128,17 @@ A arquitetura usa AWS ECS Fargate em sub-redes privadas, ALB com HTTPS e certifi
 | ADR-03 | CI sem segredos persistentes; publicação e deploy ficam condicionados a uma release futura e OIDC. |
 | ADR-04 | Separação do health público e da sonda interna para resolver conflito de Host/SSL redirect do ALB, sem liberar wildcard. |
 | ADR-05 | Terraform parcial e deploy AWS apenas documentado para evitar custo e reduzir risco. |
-| Bloqueio observado na geração | O ambiente de geração possuía Python 3.13.5, mas pip não encontrou as distribuições solicitadas; Docker, Ruff e Terraform não estavam disponíveis. Por isso não foi possível executar testes Django, lint Ruff, build, smoke test ou validação Terraform aqui. Não se presume CI aprovada. |
+| Bloqueio observado na geração | O ambiente de geração possuía Python 3.13.5, mas pip não encontrou as distribuições solicitadas; Docker, Ruff e Terraform não estavam disponíveis. Por isso não foi possível executar testes Django, lint Ruff, build, smoke test ou validação Terraform aqui. Essa limitação foi superada pela homologação local no Windows/Docker e pela execução remota do GitHub Actions descrita abaixo. |
 
-Melhorias futuras: lock transitivo com hashes; pin de base por digest; scan de dependências/imagem e secrets no CI com política de severidade; SBOM e assinatura; workflow de CD e aprovação; Terraform completo com IAM/rede; SLO, alertas e teste sintético, testes de carga e rollback simulado. Validar atualizações de dependências periodicamente. Antes de uso real, revisar TLS ponta a ponta, logging e proteção de dados com o time de segurança.
+Melhorias futuras: lock transitivo com hashes; pin de base por digest; scan de dependências/imagem e secrets no CI com política de severidade; SBOM e assinatura; workflow de CD e aprovação; Terraform completo com IAM/rede; SLO, alertas e teste sintético, testes de carga e exercício de rollback em ECS (recuperação local de imagem já simulada). Validar atualizações de dependências periodicamente. Antes de uso real, revisar TLS ponta a ponta, logging e proteção de dados com o time de segurança.
 
 ## Uso de IA e Refatoração
 
-ChatGPT foi utilizado para estruturar o repositório inicial, gerar exemplos de código, pipeline, Terraform e documentação. Não foram fornecidos secrets, tokens ou dados pessoais reais para a geração técnica. Durante a revisão do desenho foram identificados riscos de chaves estáticas, Host wildcard, acesso público à sonda interna, logs excessivos e imagens mutáveis: a solução passou a gerar chaves efêmeras, separar sondas, reduzir logs, fixar Actions por SHA e propor deploy por digest. Essas são refatorações do desenho assistido, não resultados de um teste executado. Limitações: a IA não conseguiu instalar dependências nem executar Docker/Terraform neste ambiente; ainda é necessária revisão humana e homologação. O candidato deve complementar este registro com os ajustes e evidências que realmente executar antes da submissão.
+ChatGPT foi utilizado para estruturar o repositório inicial, gerar exemplos de código, pipeline, Terraform e documentação. Não foram fornecidos secrets, tokens ou dados pessoais reais para a geração técnica. Durante a revisão do desenho foram identificados riscos de chaves estáticas, Host wildcard, acesso público à sonda interna, logs excessivos e imagens mutáveis: a solução passou a gerar chaves efêmeras, separar sondas, reduzir logs, fixar Actions por SHA e propor deploy por digest. Na homologação local, os resultados foram inspecionados e as seguintes refatorações foram realizadas: desativação do socket de controle do Gunicorn para preservar o filesystem somente leitura, formatter de privacidade para evitar tracebacks com informações sensíveis, atualização da imagem Debian e remoção de ferramentas de instalação do runtime. A nova varredura ainda identificou CVEs no pacote-fonte Perl sem correção indicada; por isso, uma candidata Alpine foi construída, testada, escaneada e promovida localmente. O Docker Scout não reportou achados HIGH/CRITICAL nessa candidata. A IA auxiliou também na investigação e geração dos scripts de homologação; os resultados vieram das execuções reais no Docker do candidato e do GitHub Actions. A geração inicial não tinha acesso às dependências nem ao Docker/Terraform, portanto a validação foi conduzida posteriormente, com evidências em `docs/validacao-final.md`. O scan é pontual e não garante segurança absoluta, e não há deploy real em AWS.
 
 ## Evidências de validação
 
-Consulte [docs/validacao.md](docs/validacao.md). Após execução local e no GitHub Actions, registrar o commit, link da execução, resultados, falhas e correções reais. Não declarar checks aprovados sem evidência.
+Consulte o [relatório consolidado de homologação](docs/validacao-final.md) e a [execução aprovada do GitHub Actions](https://github.com/Glaucojr17/lacrei-saude-devops-challenge/actions/runs/50220389650), referente ao commit de código `7974dda`. O [registro inicial](docs/validacao.md) preserva o contexto histórico e as limitações do ambiente de geração.
 
 ## Referências técnicas
 
@@ -147,6 +149,12 @@ Consulte [docs/validacao.md](docs/validacao.md). Após execução local e no Git
 - [ECS deployment circuit breaker](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html)
 - [Ruff](https://docs.astral.sh/ruff/)
 
-## Homologacao local atualizada
+## Resultado da entrega
 
-Consulte [evidencias da homologacao mais recente](docs/validacao-final.md). Os resultados anteriores no registro inicial refletem o ambiente de geracao; o relatorio atualizado informa a execucao local e as pendencias de CI e seguranca.
+- 8 testes Django aprovados, Ruff e check de produção aprovados.
+- Imagem Alpine de 28 MB, contra 56 MB da imagem original, conforme Docker Scout.
+- Nenhum achado HIGH/CRITICAL na varredura local da imagem candidata em 18/12/2026 (não equivale a ausência de toda vulnerabilidade).
+- Health, usuário não-root, filesystem somente leitura, logs e recuperação local da imagem anterior verificados.
+- Terraform formatado, inicializado e validado, sem executar `plan` ou `apply`.
+- CI remota: lint/testes e build/smoke test aprovados.
+- Deploy na AWS opcional não realizado por decisão consciente de economia e redução de risco; não foram criados recursos na nuvem. A proposta de deploy e rollback permanece documentada.
