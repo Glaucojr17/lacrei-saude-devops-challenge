@@ -6,7 +6,7 @@ API Django fictícia e stateless, pipeline de integração contínua e proposta 
 
 ## Objetivo
 
-Entregar uma API mínima com segurança desde o desenvolvimento, automação reproduzível, logs úteis sem dados pessoais e documentação de deploy e recuperação. Python 3.13, Django 5.2 LTS, Gunicorn, pip, Ruff, Docker e GitHub Actions. **Não foi realizado deploy AWS**. A infraestrutura Terraform é uma fundação parcial, não uma implantação completa.
+Entregar uma API mínima com segurança desde o desenvolvimento, automação reproduzível, logs úteis sem dados pessoais e documentação de deploy e recuperação. Python 3.13, Django 5.2 LTS, Gunicorn, pip, Ruff, Docker e GitHub Actions. O deploy AWS é opcional e **não foi realizado**. A infraestrutura Terraform é uma fundação parcial, não uma implantação completa.
 
 ## Executar localmente (Python 3.13)
 
@@ -24,7 +24,7 @@ python manage.py test --verbosity 2
 python manage.py runserver 127.0.0.1:8000
 ```
 
-Windows PowerShell 'sem mudar política de execução global':
+Windows PowerShell (sem mudar a política de execução global):
 
 ```powershell
 py -3.13 -m venv .venv
@@ -53,7 +53,14 @@ Resposta esperada: `{"status": "ok"}` (HTTP 200). HEAD permitido; POST retorna 4
 
 ## Executar com Docker
 
-Requer Docker Engine/Desktop ativo e Compose v2. Após `python scripts/init_env.py` (ou `py -3.13 scripts/init_env.py` no Windows):
+Requer Docker Engine/Desktop ativo e o plugin Docker Compose (`docker compose`). No Windows, o script `scripts/start.ps1` cria o `.env` e inicia a aplicação sem exigir Python instalado no host:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
+Invoke-RestMethod http://127.0.0.1:8000/health
+```
+
+Em Linux/macOS, após `python scripts/init_env.py` (ou `python3.13 scripts/init_env.py`, conforme a instalação), use os comandos abaixo. Eles também funcionam no Windows após a criação do `.env`; para a chamada HTTP no PowerShell, use `Invoke-RestMethod` ou `curl.exe`.
 
 ```bash
 docker compose up -d --build
@@ -64,7 +71,7 @@ curl -fsS http://127.0.0.1:8000/health
 docker compose down
 ```
 
-UID esperado: 10001. O Compose usa loopback, rootfs read-only, tmpfs, capacidades removidas e no-new-privileges. No Windows existe também `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1` (bypass apenas nesse processo; revisar o script antes de executar). O script verifica Docker, cria a chave local se necessária, sobe a API e valida health. Não usar o Compose local como configuração pública de produção.
+UID esperado: 10001. O Compose usa loopback, rootfs read-only, tmpfs, capacidades removidas e no-new-privileges. O bypass no comando PowerShell vale apenas para aquele processo; revise o script antes de executá-lo. O script verifica Docker, sobe a API e valida health. Não usar o Compose local como configuração pública de produção.
 
 ## CI/CD
 
@@ -113,11 +120,11 @@ flowchart TD
     G --> E
 ```
 
-A arquitetura usa AWS ECS Fargate em sub-redes privadas, ALB com HTTPS e certificados ACM, ECR com tags imutáveis, Secrets Manager e IAM/OIDC. O deploy faria rolling update com health checks e circuit breaker. Rollback: retornar à última task definition e digest saudáveis, aguardar estabilidade, conferir health e métricas, documentar o incidente e corrigir via novo PR. Não reutilizar `latest`. Para detalhes de rede, IAM, TLS, comandos e critérios de rollback, consulte [run book de deploy e rollback](docs/deploy-rollback.md).
+A arquitetura usa AWS ECS Fargate em sub-redes privadas, ALB com HTTPS e certificados ACM, ECR com tags imutáveis, Secrets Manager e IAM/OIDC. O deploy faria rolling update com health checks e circuit breaker. Rollback: retornar à última task definition e digest saudáveis, aguardar estabilidade, conferir health e métricas, documentar o incidente e corrigir via novo PR. Não reutilizar `latest`. Para detalhes de rede, IAM, TLS, comandos e critérios de rollback, consulte [runbook de deploy e rollback](docs/deploy-rollback.md).
 
 ### Terraform e alertas (diferencial)
 
-`infra/` inclui ECR imutável com scan, log group CloudWatch com retenção, tópico SNS e alarme 5xx opcional para ALB existente. Não provisiona ambiente completo, não tem assinatura SNS ativa e não foi aplicado. Consulte [infra/README.md](infra/README.md) para validar sem deploy.
+`infra/` inclui ECR imutável com scan, log group CloudWatch com retenção, tópico SNS e alarme 5xx opcional para ALB existente. Não provisiona ambiente completo, não tem assinatura SNS ativa e não foi aplicado. Consulte [infra/README.md](infra/README.md) para validar sem deploy. Recursos AWS podem gerar custos; não é necessário provisioná-los para este desafio.
 
 ## Registro de decisões, erros e próximos passos
 
@@ -128,13 +135,19 @@ A arquitetura usa AWS ECS Fargate em sub-redes privadas, ALB com HTTPS e certifi
 | ADR-03 | CI sem segredos persistentes; publicação e deploy ficam condicionados a uma release futura e OIDC. |
 | ADR-04 | Separação do health público e da sonda interna para resolver conflito de Host/SSL redirect do ALB, sem liberar wildcard. |
 | ADR-05 | Terraform parcial e deploy AWS apenas documentado para evitar custo e reduzir risco. |
-| Bloqueio observado na geração | O ambiente de geração possuía Python 3.13.5, mas pip não encontrou as distribuições solicitadas; Docker, Ruff e Terraform não estavam disponíveis. Por isso não foi possível executar testes Django, lint Ruff, build, smoke test ou validação Terraform aqui. Essa limitação foi superada pela homologação local no Windows/Docker e pela execução remota do GitHub Actions descrita abaixo. |
+| Erros de homologação | Indisponibilidade inicial do Docker Desktop e ausência de Python 3.13 no Windows, resolvidas com o Docker ativo e os testes em container. O socket de controle do Gunicorn gerava erro com rootfs somente leitura; foi desativado. A imagem Debian ainda apresentava achados HIGH/CRITICAL após ajustes, motivando a migração para Alpine. |
 
-Melhorias futuras: lock transitivo com hashes; pin de base por digest; scan de dependências/imagem e secrets no CI com política de severidade; SBOM e assinatura; workflow de CD e aprovação; Terraform completo com IAM/rede; SLO, alertas e teste sintético, testes de carga e exercício de rollback em ECS "recuperação local de imagem já simulada". 
+Melhorias futuras: lock transitivo com hashes; pin de base por digest; scan de dependências/imagem e secrets no CI com política de severidade; SBOM e assinatura; workflow de CD e aprovação; Terraform completo com IAM/rede; SLO, alertas e teste sintético, testes de carga e exercício de rollback em ECS (a recuperação local de uma imagem anterior já foi testada).
+
+## Uso de IA e Refatoração
+
+Utilizei o ChatGPT como ferramenta de apoio na estruturação inicial do projeto, na elaboração de trechos de código e scripts, na revisão das boas práticas e na investigação de problemas. As sugestões passaram por homologação no meu ambiente Windows/Docker e pelo GitHub Actions. A geração inicial não permitia executar todas as ferramentas; nos testes reais, ajustei o Gunicorn para funcionar com o filesystem somente leitura, refinei os logs e substituí a imagem Debian por Alpine após a análise de vulnerabilidades. Os resultados estão registrados nas evidências de validação. Não utilizei segredos, tokens ou dados reais de pacientes nos prompts de implementação; os exemplos são fictícios.
 
 ## Evidências de validação
 
-Consulte o [relatório consolidado de homologação](docs/validacao-final.md) e a [execução aprovada do GitHub Actions](https://github.com/Glaucojr17/lacrei-saude-devops-challenge/actions/runs/50220389650), referente ao commit de código `7974dda`. O [registro inicial](docs/validacao.md) preserva o contexto histórico e as limitações do ambiente de geração.
+Consulte o [relatório consolidado de homologação](docs/validacao-final.md) e a [execução aprovada do GitHub Actions](https://github.com/Glaucojr17/lacrei-saude-devops-challenge/actions/runs/50220389650), referente ao commit de código `7974dda`. O [registro inicial](docs/validacao.md) preserva o contexto histórico e as limitações do ambiente de geração; as pendências daquela etapa foram superadas conforme o relatório final. A [CI do commit de revisão da documentação](https://github.com/Glaucojr17/lacrei-saude-devops-challenge/actions/runs/50373262748) também foi aprovada.
+
+Os scripts `Finalizar-Lacrei.ps1` e `Ajuste-Alpine-Lacrei.ps1` preservam a automação utilizada na homologação histórica. Não são necessários para iniciar a versão final e podem alterar arquivos, imagens e relatórios locais; para uso normal, prefira `scripts/start.ps1` ou os comandos Docker acima.
 
 ## Referências técnicas
 
@@ -149,7 +162,7 @@ Consulte o [relatório consolidado de homologação](docs/validacao-final.md) e 
 
 - 8 testes Django aprovados, Ruff e check de produção aprovados.
 - Imagem Alpine de 28 MB, contra 56 MB da imagem original, conforme Docker Scout.
-- Nenhum achado HIGH/CRITICAL na varredura local da imagem candidata em 18/12/2026.
+- Nenhum achado HIGH/CRITICAL na varredura local da imagem candidata em 18/12/2026. O resultado é pontual, não equivale a ausência de toda vulnerabilidade e não é um gate automatizado da CI.
 - Health, usuário não-root, filesystem somente leitura, logs e recuperação local da imagem anterior verificados.
 - Terraform formatado, inicializado e validado, sem executar `plan` ou `apply`.
 - CI remota: lint/testes e build/smoke test aprovados.
